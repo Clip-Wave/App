@@ -369,10 +369,10 @@ function confirmMedia(){if(!mediaSel.length){closeSheet();return;}const clips=me
   else{const l=layout(cur);let idx=cur.clips.length;const sc=selClipIdx();if(sc>=0)idx=sc+1;else{const e=l.findIndex(e=>T>=e.start&&T<e.end);if(e>=0&&T<total(cur)-.01)idx=e+1;}edit(()=>cur.clips.splice(idx,0,...clips));const ne=layout(cur)[idx];if(ne)seek(ne.start);}}
 function makeSource(k,blob,kind,name,knownDur){return new Promise(res=>{const url=URL.createObjectURL(blob);let settled=false;
   const done=s=>{if(settled)return;settled=true;if(s){s.name=name;sources[k]=s;}res(s);};setTimeout(()=>done(null),8000);
-  if(kind==='image'){const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.height=80;c.width=Math.max(1,80*img.width/img.height);c.getContext('2d').drawImage(img,0,0,c.width,c.height);done({kind:'image',img,w:img.width,h:img.height,dur:60,thumb:c.toDataURL('image/jpeg',.7)});};img.onerror=()=>done(null);img.src=url;}
+  if(kind==='image'){const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.height=80;c.width=Math.max(1,80*img.width/img.height);c.getContext('2d').drawImage(img,0,0,c.width,c.height);done({kind:'image',still:c,img,w:img.width,h:img.height,dur:60,thumb:c.toDataURL('image/jpeg',.7)});};img.onerror=()=>done(null);img.src=url;}
   else if(kind==='audio'){const a=new Audio();a.preload='auto';a.onloadedmetadata=()=>done({kind:'audio',el:a,dur:isFinite(a.duration)&&a.duration>0?a.duration:(knownDur||0),thumb:''});a.onerror=()=>done(null);a.src=url;}
   else{const v=document.createElement('video');v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';document.getElementById('vpool').appendChild(v);v.onloadedmetadata=()=>{v.currentTime=Math.min(.5,(v.duration||1)/2);};
-    v.onseeked=()=>{v.onseeked=null;const c=document.createElement('canvas');c.height=80;c.width=Math.max(1,80*v.videoWidth/v.videoHeight);c.getContext('2d').drawImage(v,0,0,c.width,c.height);done({kind:'video',el:v,w:v.videoWidth,h:v.videoHeight,dur:isFinite(v.duration)?v.duration:(knownDur||1),thumb:c.toDataURL('image/jpeg',.7)});};v.onerror=()=>done(null);v.src=url;}});}
+    v.onseeked=()=>{v.onseeked=null;const c=document.createElement('canvas');c.height=80;c.width=Math.max(1,80*v.videoWidth/v.videoHeight);c.getContext('2d').drawImage(v,0,0,c.width,c.height);done({kind:'video',still:c,el:v,w:v.videoWidth,h:v.videoHeight,dur:isFinite(v.duration)?v.duration:(knownDur||1),thumb:c.toDataURL('image/jpeg',.7)});};v.onerror=()=>done(null);v.src=url;}});}
 async function addDeviceFiles(inp){const fs=[...inp.files];inp.value='';for(const f of fs){const k=id();const kind=f.type.startsWith('image')?'image':'video';const s=await makeSource(k,f,kind,f.name);if(s){DB.put('media',k,{blob:f,kind,name:f.name});mediaSel.push(k);renderMgrid();}}saveAll();}
 
 /* ---------- Editor ---------- */
@@ -417,13 +417,13 @@ function srcFrame(clip,st,active){const s=sources[clip.src];
   if(s.kind==='scene')return sceneFrame(s.scene,st);
   if(s.kind==='image')return s.img;
   const v=s.el;
-  if(active&&playing){route(v);const m=clip.muted||muteAll;if(v.muted!==m)v.muted=m;const r=Math.min(4,Math.max(.25,clip.speed));if(v.playbackRate!==r)v.playbackRate=r;
+  if(active&&playing){if(exporting)route(v);const m=clip.muted||muteAll;if(v.muted!==m)v.muted=m;const r=Math.min(4,Math.max(.25,clip.speed));if(v.playbackRate!==r)v.playbackRate=r;
     if(Math.abs(v.currentTime-st)>.35&&!v.seeking)v.currentTime=st;if(v.paused)v.play().catch(()=>{v.muted=true;v.play().catch(()=>{})});}
   else{if(!v.paused)v.pause();if(Math.abs(v.currentTime-st)>.04&&!v.seeking)v.currentTime=st;}
   return v.readyState>=2?v:null;}
 function filterStr(c){const f=FILTERS.find(f=>f[0]===c.filter)[1];const a=c.adj;const adj=(a.b||a.c||a.s)?` brightness(${1+a.b/200}) contrast(${1+a.c/200}) saturate(${1+a.s/100})`:'';return (f+adj).trim()||'none';}
-function drawBg(fr,s,refresh,alpha){const W=cv.width,H=cv.height;ctx.save();ctx.globalAlpha=alpha;
-  if(cur.bg.blur&&fr){if(refresh){const sc=Math.max(W/s.w,H/s.h);blurC.getContext('2d').drawImage(fr,(24-s.w*sc*24/W)/2,(24-s.h*sc*24/H)/2,s.w*sc*24/W,s.h*sc*24/H);}
+function drawBg(fr,s,refresh,alpha){const W=cv.width,H=cv.height;ctx.save();ctx.globalAlpha=alpha;if(s.still)fr=s.still;
+  if(cur.bg.blur&&fr){if(refresh){const fw=fr.videoWidth||fr.width,fh=fr.videoHeight||fr.height;const sc=Math.max(W/fw,H/fh);blurC.getContext('2d').drawImage(fr,(24-fw*sc*24/W)/2,(24-fh*sc*24/H)/2,fw*sc*24/W,fh*sc*24/H);}
     ctx.imageSmoothingQuality='high';ctx.drawImage(blurC,0,0,W,H);ctx.fillStyle='rgba(0,0,0,.18)';ctx.fillRect(0,0,W,H);}
   else{ctx.fillStyle=cur.bg.color;ctx.fillRect(0,0,W,H);}ctx.restore();}
 function drawClip(clip,st,alpha,active,refresh){const W=cv.width,H=cv.height,s=sources[clip.src];const fr=srcFrame(clip,st,active);
@@ -439,7 +439,7 @@ function draw(){if(!cur)return;const W=cv.width,H=cv.height,l=layout(cur);
   const i=l.findIndex(e=>T>=e.start&&T<e.end);const idx=i<0?l.length-1:i;let activeEl=null,nextEl=null;
   if(idx>=0){const e=l[idx],c=e.c,s=sources[c.src],local=Math.min(T-e.start,e.end-e.start-.001),st=c.start+local*c.speed;setFilter(filterStr(c));
     const next=l[idx+1],td=Math.min(.5,(e.end-e.start)/2),inTrans=!!(c.trans==='fade'&&next&&e.end-T<td);
-    const refresh=!playing||exporting||c.id!==lastBgClip||(cur.bg.blur&&blurTick++%10===0);lastBgClip=c.id;if(s.kind==='video')activeEl=s.el;
+    const refresh=!playing||c.id!==lastBgClip||(s.kind==='scene'&&cur.bg.blur&&blurTick++%6===0);lastBgClip=c.id;if(s.kind==='video')activeEl=s.el;
     if(s.kind==='video'&&!exporting&&!inTrans){const fr=srcFrame(c,st,true);placeVideo(c,s);
       // while a video plays the background barely changes: repaint it only now and then
       if(refresh){ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);drawBg(fr,s,true,1);}}
@@ -589,7 +589,7 @@ function renderExport(){const d=total(cur);const mb=({'720p':6,'1080p':12,'4K':4
   <div class="srow" style="margin:18px 0;border-radius:12px"><span>${t('hevc')}</span><button class="tog ${expHevc?'on':''}" onclick="expHevc=!expHevc;renderExport()"></button></div>
   <div class="muted ltr" style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:16px"><span>⏱ ${fmt(d)}</span><span>~${Math.max(1,Math.round(mb))} MB</span></div>
   <button class="gbtn" onclick="startExport()">⇪ ${t('exportVideo')}</button>`;}
-function startExport(){ensureAC();const d=total(cur);exporting=true;T=0;
+function startExport(){ensureAC();for(const k in sources)if(sources[k].kind==='video')route(sources[k].el);const d=total(cur);exporting=true;T=0;
   expBody.innerHTML=`<div class="ring"><svg width="140" height="140" viewBox="0 0 140 140"><defs><linearGradient id="rg"><stop offset="0" stop-color="#FF8A3D"/><stop offset="1" stop-color="#E0336E"/></linearGradient></defs><circle cx="70" cy="70" r="60" fill="none" stroke="#34304A" stroke-width="10"/><circle id="arc" cx="70" cy="70" r="60" fill="none" stroke="url(#rg)" stroke-width="10" stroke-linecap="round" stroke-dasharray="377" stroke-dashoffset="377" transform="rotate(-90 70 70)"/></svg><b id="pct">0%</b></div><p class="muted" style="text-align:center;font-size:13px">${t('keepOpen')}</p><button class="chip" style="margin:10px auto;display:flex;color:var(--rose)" onclick="cancelExport();renderExport()">${t('cancel')}</button>`;
   let chunks=[];const canRec=cv.captureStream&&window.MediaRecorder;
   // render with the filter baked in: copy preview (incl. CSS filter) into an export canvas
@@ -618,7 +618,7 @@ function renderSettings(){setBody.innerHTML=`
  <div class="sec">${t('language')}</div><div class="grp"><div class="srow"><span>🌐 ${t('language')}</span><div class="seg ltr"><button class="${lang==='en'?'on':''}" onclick="lang='en';applyLang();renderSettings()">English</button><button class="${lang==='ar'?'on':''}" onclick="lang='ar';applyLang();renderSettings()">العربية</button></div></div></div>
  <div class="sec">${t('editing')}</div><div class="grp"><div class="srow"><span>▭ ${t('defaultRatio')}</span><span class="muted ltr">9:16</span></div><div class="srow"><span>📳 ${t('haptics')}</span><button class="tog ${haptic?'on':''}" onclick="haptic=!haptic;renderSettings()"></button></div></div>
  <div class="sec">${t('export')}</div><div class="grp"><div class="srow"><span>${t('resolution')}</span><span class="muted">${expRes}</span></div><div class="srow"><span>${t('autoSave')}</span><button class="tog ${autosave?'on':''}" onclick="autosave=!autosave;renderSettings()"></button></div></div>
- <div class="sec">${t('about')}</div><div class="grp"><div class="srow"><span>${t('version')}</span><span class="muted ltr">1.0 (web)</span></div></div>
+ <div class="sec">${t('about')}</div><div class="grp"><div class="srow"><span>${t('version')}</span><span class="muted ltr">1.2 (web)</span></div></div>
  <div style="text-align:center;margin:20px 0 6px">${MARK}<p class="muted" style="font-size:12px">${t('privacy')}</p><p class="muted" style="font-size:11px">${t('rename')}</p></div>`;}
 
 /* ---------- Storage: projects and media stay on this device (IndexedDB) ---------- */
